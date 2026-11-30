@@ -1,0 +1,29 @@
+# Paketlenmiş büyük bağımlılıklar (taşınabilir sürüme ait, repoya girmez)
+/python/
+/ffmpeg/
+/models/
+/piper/
+
+# İşlenen videolar ve geçici iş dosyaları
+app/data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Gizli bilgiler
+.env
+
+# Medya dosyaları
+*.mp4
+*.mkv
+*.wav
+*.mp3
+
+# İşletim sistemi / editör
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

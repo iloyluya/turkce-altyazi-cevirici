@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Türkçe Altyazı Çevirici</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0f1115; color: #e7e9ee;
+    display: flex; justify-content: center; padding: 32px 16px;
+  }
+  .card {
+    width: 100%; max-width: 640px; background: #171a21; border: 1px solid #262b36;
+    border-radius: 14px; padding: 28px;
+  }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  p.sub { margin: 0 0 24px; color: #9aa3b2; font-size: 13px; }
+  fieldset { border: 1px solid #262b36; border-radius: 10px; padding: 14px; margin: 0 0 16px; }
+  legend { padding: 0 6px; color: #9aa3b2; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  label.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+  input[type=text], select, input[type=file] {
+    width: 100%; padding: 10px 12px; margin-top: 6px;
+    background: #0f1115; border: 1px solid #2c323e; border-radius: 8px; color: inherit;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button {
+    width: 100%; padding: 12px 16px; margin-top: 8px; font-size: 15px; font-weight: 600;
+    background: #3b82f6; color: white; border: 0; border-radius: 9px; cursor: pointer;
+  }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .bar { height: 10px; background: #0f1115; border: 1px solid #2c323e; border-radius: 999px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: #3b82f6; transition: width .3s; }
+  .muted { color: #9aa3b2; font-size: 13px; }
+  .err { color: #f87171; white-space: pre-wrap; font-size: 13px; }
+  video { width: 100%; border-radius: 10px; margin-top: 12px; background: #000; }
+  a.dl { display: inline-block; margin-top: 12px; color: #93c5fd; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Türkçe Altyazı Çevirici</h1>
+
+  <form id="form">
+    <fieldset>
+      <legend>Kaynak</legend>
+      <label class="row"><input type="radio" name="mode" value="url" checked /> Video linki (YouTube vb.)</label>
+      <input type="text" id="url" placeholder="https://..." />
+      <label class="row" style="margin-top:12px"><input type="radio" name="mode" value="file" /> Dosya yükle</label>
+      <input type="file" id="file" accept="video/*" disabled />
+    </fieldset>
+
+    <fieldset>
+      <legend>Ayarlar</legend>
+      <div class="grid2">
+        <label>Whisper modeli
+          <select id="model_size">
+            <option value="tiny">tiny (en hızlı)</option>
+            <option value="base">base</option>
+            <option value="small" selected>small (önerilen)</option>
+            <option value="medium">medium (yavaş, daha iyi)</option>
+          </select>
+        </label>
+        <label>Kaynak dil
+          <select id="source_lang">
+            <option value="auto" selected>Otomatik algıla</option>
+            <option value="en">İngilizce</option>
+            <option value="de">Almanca</option>
+            <option value="fr">Fransızca</option>
+            <option value="es">İspanyolca</option>
+            <option value="ru">Rusça</option>
+            <option value="ar">Arapça</option>
+            <option value="tr">Türkçe (çeviri yok)</option>
+          </select>
+        </label>
+        <label>Çıktı
+          <select id="output_mode">
+            <option value="sub" selected>Türkçe altyazı (videoya gömülü)</option>
+            <option value="dub">Türkçe dublaj (sesi değiştir)</option>
+            <option value="sub+dub">Altyazı + dublaj</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted" id="dubnote" style="margin:8px 0 0" hidden>
+        Dublaj: orijinal ses tamamen kaldırılıp yerine Türkçe seslendirme konur.
+        Uzun cümleler sığması için hafif hızlandırılır. Bu mod belirgin şekilde daha yavaştır.
+      </p>
+    </fieldset>
+
+    <button type="submit" id="go">Başlat</button>
+  </form>
+
+  <div id="status" class="hidden" style="margin-top:20px">
+    <div class="bar"><i id="fill"></i></div>
+    <p class="muted"><span id="stage">Başlatılıyor…</span> <span id="pct"></span></p>
+    <p id="langline" class="muted"></p>
+    <p id="error" class="err"></p>
+  </div>
+
+  <div id="result" class="hidden" style="margin-top:12px">
+    <video id="player" controls></video>
+    <a class="dl" id="dl" download>⬇ Videoyu indir</a>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $("form");
+let poll = null;
+
+form.addEventListener("change", (e) => {
+  if (e.target.name === "mode") {
+    const isFile = e.target.value === "file";
+    $("file").disabled = !isFile;
+    $("url").disabled = isFile;
+  }
+  if (e.target.id === "output_mode") {
+    $("dubnote").hidden = e.target.value === "sub";
+  }
+});
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const mode = form.mode.value;
+  const fd = new FormData();
+  fd.append("model_size", $("model_size").value);
+  fd.append("source_lang", $("source_lang").value);
+  fd.append("output_mode", $("output_mode").value);
+
+  if (mode === "url") {
+    const u = $("url").value.trim();
+    if (!u) return alert("Bir link gir.");
+    fd.append("url", u);
+  } else {
+    const f = $("file").files[0];
+    if (!f) return alert("Bir dosya seç.");
+    fd.append("file", f);
+  }
+
+  $("go").disabled = true;
+  $("status").classList.remove("hidden");
+  $("result").classList.add("hidden");
+  $("error").textContent = "";
+  $("langline").textContent = "";
+  setProgress("Yükleniyor…", 0);
+
+  let res;
+  try {
+    res = await fetch("/api/jobs", { method: "POST", body: fd });
+  } catch (err) {
+    return fail("Sunucuya ulaşılamadı: " + err.message);
+  }
+  if (!res.ok) {
+    const t = await res.json().catch(() => ({}));
+    return fail(t.detail || ("Hata " + res.status));
+  }
+  const { id } = await res.json();
+  poll = setInterval(() => check(id), 1500);
+  check(id);
+});
+
+async function check(id) {
+  let job;
+  try {
+    job = await (await fetch("/api/jobs/" + id)).json();
+  } catch { return; }
+
+  setProgress(job.stage || "", job.progress || 0);
+
+  if (job.source_lang) {
+    const tr = job.translated === false
+      ? "kaynak Türkçe, çeviri atlandı"
+      : (job.translated ? "Türkçeye çevriliyor/çevrildi" : "");
+    $("langline").textContent = "Algılanan dil: " + job.source_lang + (tr ? " — " + tr : "");
+  }
+
+  if (job.status === "done") {
+    clearInterval(poll);
+    $("go").disabled = false;
+    $("result").classList.remove("hidden");
+    $("player").src = "/api/jobs/" + id + "/download";
+    $("dl").href = "/api/jobs/" + id + "/download";
+  } else if (job.status === "error") {
+    clearInterval(poll);
+    fail(job.error || "Bilinmeyen hata");
+  }
+}
+
+function setProgress(stage, pct) {
+  $("stage").textContent = stage;
+  $("pct").textContent = pct ? "(" + pct + "%)" : "";
+  $("fill").style.width = (pct || 0) + "%";
+}
+
+function fail(msg) {
+  if (poll) clearInterval(poll);
+  $("go").disabled = false;
+  $("error").textContent = msg;
+}
+</script>
+</body>
+</html>
